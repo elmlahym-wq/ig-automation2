@@ -14,6 +14,7 @@ Built with **Python, FastAPI, SQLAlchemy, Jinja2, and vanilla JavaScript**. SQLi
 - Verify webhook signatures and process events in background tasks.
 - Reserve comment IDs with a database uniqueness constraint to avoid duplicate processing.
 - Send public replies and private replies independently, with bounded retries for transient API failures.
+- Show per-campaign results on the dashboard: comments handled, public replies, DMs sent, and failures.
 - Keep credential values out of API responses and application logs.
 
 > This repository contains application code and placeholder configuration. Meta credentials, database passwords, and deployment settings belong in your hosting environment or an untracked local `.env` file.
@@ -68,11 +69,11 @@ The dashboard and management API **deny access when no password is configured**,
 | `DATABASE_URL` | SQLite locally; PostgreSQL connection string in production |
 | `FACEBOOK_APP_SECRET` | Validates signed webhook requests |
 | `WEBHOOK_VERIFY_TOKEN` | Verifies the webhook subscription handshake |
-| `INSTAGRAM_ACCESS_TOKEN` | Preferred server-side Graph API token |
+| `INSTAGRAM_ACCESS_TOKEN` | Graph API token; the only place the token is read from |
 | `INSTAGRAM_BUSINESS_ACCOUNT_ID` | Instagram account used for private replies |
 | `GRAPH_API_VERSION` | Configurable Graph API version; defaults to `v21.0` |
 
-Environment credentials take priority over legacy dashboard-saved credentials. The legacy settings form stores an access token in the database as plaintext; use environment-based credentials and restrict database access for hosted deployments.
+The access token is read only from `INSTAGRAM_ACCESS_TOKEN`. It is never stored in the database or returned by the API. Older versions let the settings form save a token in the database; on startup the app removes any such saved token and logs a warning, so move it to the environment before upgrading.
 
 ## Project structure
 
