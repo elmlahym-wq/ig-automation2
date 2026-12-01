@@ -2,12 +2,9 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Instagram connection</h1>
-<p class="muted">Tokens are kept on the server and never returned by the API. Environment credentials override saved settings.</p>
+<p class="muted">The access token is read only from the <code>INSTAGRAM_ACCESS_TOKEN</code> environment variable on the server. It is never stored in the database or returned by the API.</p>
 <form id="settings-form" class="panel">
-  <label>Access token
-    <input type="password" name="access_token" autocomplete="off" placeholder="Paste a token (environment configuration preferred)">
-    <small id="token-hint" class="muted"></small>
-  </label>
+  <p><b>Access token:</b> <span id="token-hint" class="muted"></span></p>
   <label>Facebook Page ID <input name="page_id" autocomplete="off"></label>
   <label>Instagram business account ID <input name="ig_account_id" autocomplete="off"></label>
   <button class="btn primary">Save settings</button>
