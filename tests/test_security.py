@@ -60,13 +60,22 @@ class SecurityTests(unittest.TestCase):
 
     def test_credentials_not_returned_and_private_responses_not_cached(self):
         token = 'test-only-sensitive-token'
-        self.client.put('/api/config', auth=self.credentials, json={'access_token': token})
-        response = self.client.get('/api/config', auth=self.credentials)
+        with patch.dict(os.environ, {'INSTAGRAM_ACCESS_TOKEN': token}):
+            response = self.client.get('/api/config', auth=self.credentials)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()['token_set'])
         self.assertNotIn(token, response.text)
         self.assertNotIn('token_hint', response.json())
         self.assertEqual(response.headers['cache-control'], 'no-store')
+
+    def test_api_never_stores_access_token(self):
+        token = 'test-only-sensitive-token'
+        response = self.client.put('/api/config', auth=self.credentials,
+                                   json={'access_token': token, 'page_id': '1', 'ig_account_id': '2'})
+        self.assertEqual(response.status_code, 200)
+        with SessionLocal() as db:
+            self.assertFalse(db.query(Config).first().access_token)
+        self.assertFalse(self.client.get('/api/config', auth=self.credentials).json()['token_set'])
 
     def test_docs_not_public(self):
         for path in ['/docs', '/redoc', '/openapi.json']:
@@ -127,11 +136,12 @@ class SecurityTests(unittest.TestCase):
 
     def test_duplicate_comment_sends_only_once(self):
         with SessionLocal() as db:
-            db.add(Config(access_token='test-only-token', ig_account_id='456'))
+            db.add(Config(ig_account_id='456'))
             db.add(Campaign(post_id='123', keywords='guide', comment_reply='Thanks', dm_message='Hello {username}'))
             db.commit()
         value = {'id': '789', 'text': 'GUIDE please', 'media': {'id': '123'}, 'from': {'id': '100', 'username': 'example-user'}}
-        with patch('app.instagram.reply_to_comment') as reply, patch('app.instagram.send_dm') as dm:
+        with patch.dict(os.environ, {'INSTAGRAM_ACCESS_TOKEN': 'test-only-token'}), \
+                patch('app.instagram.reply_to_comment') as reply, patch('app.instagram.send_dm') as dm:
             webhook.handle_comment(value)
             webhook.handle_comment(value)
         self.assertEqual(reply.call_count, 1)
@@ -139,13 +149,31 @@ class SecurityTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertEqual(db.query(ProcessedComment).count(), 1)
 
-    def test_environment_token_takes_priority(self):
-        from app.models import get_credentials
+    def test_legacy_database_token_ignored_and_cleared(self):
+        from app.models import clear_legacy_token, get_credentials
         with SessionLocal() as db:
             db.add(Config(access_token='test-only-legacy-token'))
             db.commit()
+            self.assertEqual(get_credentials(db)['access_token'], '')
             with patch.dict(os.environ, {'INSTAGRAM_ACCESS_TOKEN': 'test-only-env-token'}):
                 self.assertEqual(get_credentials(db)['access_token'], 'test-only-env-token')
+            self.assertTrue(clear_legacy_token(db))
+            self.assertFalse(db.query(Config).first().access_token)
+            self.assertFalse(clear_legacy_token(db))
+
+    def test_campaign_stats_count_outcomes(self):
+        with SessionLocal() as db:
+            camp = Campaign(post_id='123', keywords='guide', comment_reply='Thanks', dm_message='Hi')
+            db.add(camp)
+            db.commit()
+            db.add_all([
+                ProcessedComment(comment_id='1', campaign_id=camp.id, status='reply:ok dm:ok'),
+                ProcessedComment(comment_id='2', campaign_id=camp.id, status='reply:ok dm:error'),
+                ProcessedComment(comment_id='3', campaign_id=camp.id, status='error: credentials not configured'),
+            ])
+            db.commit()
+        campaigns = self.client.get('/api/campaigns', auth=self.credentials).json()
+        self.assertEqual(campaigns[0]['stats'], {'handled': 3, 'replies': 2, 'dms': 1, 'failed': 2})
 
 
 if __name__ == '__main__':

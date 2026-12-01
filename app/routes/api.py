@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app import instagram
 from app.database import get_db
-from app.models import Campaign, Config, get_credentials
+from app.models import Campaign, Config, ProcessedComment, get_credentials
 from app.routes.auth import require_auth
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_auth)])
@@ -20,7 +20,8 @@ _POST_ID_RE = re.compile(r"\d+(?:_\d+)?$")
 
 
 class ConfigIn(BaseModel):
-    access_token: str = ""  # blank = keep existing
+    # The access token is deliberately not accepted here: it lives only in the
+    # INSTAGRAM_ACCESS_TOKEN environment variable, never in the database.
     page_id: str = ""
     ig_account_id: str = ""
 
@@ -34,9 +35,27 @@ class CampaignIn(BaseModel):
     active: bool = True
 
 
-def campaign_out(c: Campaign):
+def _empty_stats():
+    return {"handled": 0, "replies": 0, "dms": 0, "failed": 0}
+
+
+def campaign_stats(db: Session) -> dict:
+    """Per-campaign counts built from the processed-comment log (status values set by the webhook)."""
+    stats = {}
+    for campaign_id, status in db.query(ProcessedComment.campaign_id, ProcessedComment.status):
+        s = stats.setdefault(campaign_id, _empty_stats())
+        status = status or ""
+        s["handled"] += 1
+        s["replies"] += "reply:ok" in status
+        s["dms"] += "dm:ok" in status
+        s["failed"] += "error" in status
+    return stats
+
+
+def campaign_out(c: Campaign, stats: dict | None = None):
     return {"id": c.id, "name": c.name, "post_id": c.post_id, "keywords": c.keywords,
-            "comment_reply": c.comment_reply, "dm_message": c.dm_message, "active": c.active}
+            "comment_reply": c.comment_reply, "dm_message": c.dm_message, "active": c.active,
+            "stats": (stats or {}).get(c.id, _empty_stats())}
 
 
 @router.get("/config")
@@ -50,8 +69,6 @@ def get_config(db: Session = Depends(get_db)):
 @router.put("/config")
 def save_config(body: ConfigIn, db: Session = Depends(get_db)):
     c = db.query(Config).first() or Config()
-    if body.access_token.strip():
-        c.access_token = body.access_token.strip()
     c.page_id, c.ig_account_id = body.page_id.strip(), body.ig_account_id.strip()
     db.add(c)
     db.commit()
@@ -64,7 +81,7 @@ def post_preview(post_id: str, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invalid post id")
     token = get_credentials(db)["access_token"]
     if not token:
-        raise HTTPException(400, "Save your access token in Settings first")
+        raise HTTPException(400, "Instagram is not connected yet: set INSTAGRAM_ACCESS_TOKEN on the server")
     try:
         return instagram.get_post_details(post_id, token)
     except instagram.InstagramError:
@@ -73,7 +90,8 @@ def post_preview(post_id: str, db: Session = Depends(get_db)):
 
 @router.get("/campaigns")
 def list_campaigns(db: Session = Depends(get_db)):
-    return [campaign_out(c) for c in db.query(Campaign).order_by(Campaign.id.desc())]
+    stats = campaign_stats(db)
+    return [campaign_out(c, stats) for c in db.query(Campaign).order_by(Campaign.id.desc())]
 
 
 @router.post("/campaigns", status_code=201)
@@ -99,7 +117,7 @@ def update_campaign(cid: int, body: CampaignIn, db: Session = Depends(get_db)):
     for k, v in body.model_dump().items():
         setattr(c, k, v)
     db.commit()
-    return campaign_out(c)
+    return campaign_out(c, campaign_stats(db))
 
 
 @router.post("/campaigns/{cid}/toggle")
@@ -107,7 +125,7 @@ def toggle_campaign(cid: int, db: Session = Depends(get_db)):
     c = _get(db, cid)
     c.active = not c.active
     db.commit()
-    return campaign_out(c)
+    return campaign_out(c, campaign_stats(db))
 
 
 @router.delete("/campaigns/{cid}", status_code=204)

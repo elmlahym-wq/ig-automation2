@@ -11,10 +11,10 @@ async function initSettings() {
   const f = $("#settings-form");
   const c = await api("/api/config");
   f.page_id.value = c.page_id; f.ig_account_id.value = c.ig_account_id;
-  $("#token-hint").textContent = c.token_set ? "A token is configured. Leave blank to keep it." : "No token saved yet.";
+  $("#token-hint").textContent = c.token_set ? "Configured on the server." : "Not set. Add INSTAGRAM_ACCESS_TOKEN to the server environment.";
   f.onsubmit = async e => {
     e.preventDefault();
-    try { await api("/api/config", "PUT", Object.fromEntries(new FormData(f))); f.access_token.value = ""; toast("Settings saved"); initSettings(); }
+    try { await api("/api/config", "PUT", Object.fromEntries(new FormData(f))); toast("Settings saved"); initSettings(); }
     catch (err) { toast(err.message, true); }
   };
 }
@@ -22,6 +22,10 @@ async function initSettings() {
 async function initCampaigns() {
   const dlg = $("#dlg"), f = $("#campaign-form"), prev = $("#preview");
   let items = [];
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const stats = s => !s || !s.handled ? "No comments handled yet"
+    : [count(s.handled, "comment", "comments") + " handled", count(s.replies, "reply", "replies"),
+       count(s.dms, "DM", "DMs"), s.failed ? count(s.failed, "failure", "failures") : ""].filter(Boolean).join(" · ");
   async function load() { items = await api("/api/campaigns"); render(); }
   function render() {
     $("#list").innerHTML = items.length ? items.map(c => `
@@ -29,6 +33,7 @@ async function initCampaigns() {
         <span class="badge ${c.active ? "on" : "off"}">${c.active ? "Active" : "Inactive"}</span></div>
         <div>${c.keywords.split(",").map(k => k.trim() && `<span class="kw">${esc(k.trim())}</span>`).join("")}</div>
         <p><b>Reply:</b> ${esc(c.comment_reply)}</p><p><b>DM:</b> ${esc(c.dm_message)}</p>
+        <p class="stats muted">${stats(c.stats)}</p>
         <div class="actions"><button class="btn sm" data-a="toggle" data-id="${c.id}">${c.active ? "Pause" : "Activate"}</button>
         <button class="btn sm" data-a="edit" data-id="${c.id}">Edit</button>
         <button class="btn sm danger" data-a="del" data-id="${c.id}">Delete</button></div></div>`).join("")
@@ -57,7 +62,7 @@ async function initCampaigns() {
     try {
       const p = await api(`/api/post/${encodeURIComponent(id)}`);
       prev.innerHTML = `${p.thumbnail_url ? `<img src="${esc(p.thumbnail_url)}" alt="">` : ""}<div>${esc((p.caption || "No caption").slice(0, 140))}<br><a href="${esc(p.permalink)}" target="_blank" rel="noopener">Open post</a></div>`;
-    } catch (err) { prev.className = "preview err"; prev.textContent = "Couldn't load post: " + err.message; }
+    } catch (err) { prev.className = "preview muted"; prev.textContent = "No preview: " + err.message; }
   };
   f.onsubmit = async e => {
     e.preventDefault();

@@ -15,11 +15,11 @@
 | --- | --- |
 | `campaigns` | Post IDs, keyword lists, reply templates, enabled status, owner label |
 | `processed_comments` | Comment IDs, campaign reference, status, processing time |
-| `config` | Legacy account identifiers and a dashboard-saved access token |
+| `config` | Page and Instagram account identifiers (the legacy token column is kept empty) |
 
 The owner label is metadata, not a tenant isolation boundary. All authenticated users of this deployment share the same data.
 
-Environment access tokens and account IDs override the legacy configuration row. Tokens are not returned by the management API; legacy database storage is not encrypted by the application.
+The access token is read only from the environment and is never stored in the database or returned by the management API. On startup, any token saved by an older version in the `config` row is cleared. The environment account ID overrides the saved one. Campaign results shown on the dashboard are counted from `processed_comments` statuses.
 
 ## Security boundaries
 

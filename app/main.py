@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app import models  # noqa: F401  (registers tables)
 from app.routes import api, dashboard, webhook
 
@@ -12,6 +12,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 Base.metadata.create_all(bind=engine)
+
+with SessionLocal() as _db:
+    if models.clear_legacy_token(_db):
+        logging.getLogger("startup").warning(
+            "Removed an access token saved in the database by an older version. "
+            "Set INSTAGRAM_ACCESS_TOKEN in the server environment instead.")
 
 app = FastAPI(title="Comment-to-DM Automation", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")

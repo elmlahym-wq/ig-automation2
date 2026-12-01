@@ -45,10 +45,20 @@ class ProcessedComment(Base):
 
 
 def get_credentials(db):
-    """Environment credentials take priority over legacy dashboard storage."""
+    """The access token comes only from the environment; it is never read from or written to the database."""
     c = db.query(Config).first()
     return {
-        "access_token": (os.getenv("INSTAGRAM_ACCESS_TOKEN", "") or (c.access_token if c else "")),
+        "access_token": os.getenv("INSTAGRAM_ACCESS_TOKEN", ""),
         "page_id": (c.page_id if c else "") or "",
         "ig_account_id": (os.getenv("INSTAGRAM_BUSINESS_ACCOUNT_ID", "") or (c.ig_account_id if c else "")),
     }
+
+
+def clear_legacy_token(db) -> bool:
+    """Wipe any access token saved by older versions of the settings form. Returns True if one was removed."""
+    c = db.query(Config).first()
+    if c and c.access_token:
+        c.access_token = ""
+        db.commit()
+        return True
+    return False
